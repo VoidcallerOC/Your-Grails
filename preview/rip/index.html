@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="robots" content="noindex" />
+    <title>Rip preview · YourGrails (local)</title>
+    <link rel="icon" type="image/svg+xml" href="/brand/monogram.svg" />
+    <style>
+      :root { color-scheme: dark; --ink: #0a0908; --velvet: #121110; --line: #2a2723; --paper: #ece6da; --muted: #8f887c; --gold: #d4a84b; }
+      * { box-sizing: border-box; }
+      html, body { margin: 0; background: var(--ink); color: var(--paper); font: 14px/1.45 Inter, system-ui, sans-serif; }
+      .bar { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; padding: 10px 16px; border-bottom: 1px solid var(--line); background: var(--velvet); }
+      .bar b { color: var(--gold); font-weight: 600; }
+      .note { color: var(--muted); font-size: 12px; }
+      main { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; padding: 18px 16px 40px; max-width: 1100px; margin: 0 auto; }
+      @media (min-width: 900px) { main { grid-template-columns: minmax(0, 1fr) 320px; align-items: start; } }
+      .stage { position: relative; display: grid; place-items: center; min-height: 72vh; overflow: hidden; border: 1px solid var(--line); background: radial-gradient(60% 50% at 50% 55%, rgba(var(--glow), 0.16), transparent 70%), var(--ink); }
+      .flash { position: absolute; inset: 0; pointer-events: none; opacity: 0; transition: opacity 0.5s; background: radial-gradient(closest-side at 50% 45%, var(--tier) 0%, transparent 70%); }
+      .flash.on { opacity: 0.55; }
+      .box { position: relative; width: min(440px, 86vw); aspect-ratio: 2 / 3; touch-action: none; }
+      .box canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+      .caption { position: absolute; left: 0; right: 0; bottom: 14px; text-align: center; transition: opacity 0.4s; }
+      .caption .k { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.08em; }
+      .caption .t { font-size: 22px; font-weight: 700; font-style: italic; }
+      .caption .v { font: 600 18px "IBM Plex Mono", ui-monospace, monospace; color: var(--gold); }
+      aside { display: grid; gap: 14px; }
+      fieldset { border: 1px solid var(--line); padding: 10px 12px; margin: 0; display: grid; gap: 8px; }
+      legend { color: var(--muted); font-size: 12px; padding: 0 4px; }
+      label { display: flex; gap: 8px; align-items: center; }
+      select, button, input[type="range"] { font: inherit; }
+      select, button { background: #1b1917; color: var(--paper); border: 1px solid var(--line); padding: 8px 10px; border-radius: 3px; }
+      button.primary { background: var(--gold); color: #17130b; border-color: var(--gold); font-weight: 700; }
+      .row { display: flex; flex-wrap: wrap; gap: 8px; }
+      .mono { font-family: "IBM Plex Mono", ui-monospace, monospace; font-size: 12px; color: var(--muted); }
+      input[type="range"] { width: 100%; }
+      kbd { border: 1px solid var(--line); padding: 0 4px; border-radius: 3px; font-size: 11px; }
+    </style>
+  </head>
+  <body>
+    <div class="bar">
+      <span><b>Rip preview</b> · local only</span>
+      <span class="note">Fixture packs and pulls. Nothing is bought, drawn or sent anywhere. Uses the app's own pack engine and artwork.</span>
+    </div>
+    <main>
+      <section class="stage" id="stage">
+        <div class="flash" id="flash"></div>
+        <div class="box" id="box"><canvas id="cv" aria-label="Pack"></canvas></div>
+        <div class="caption" id="caption" style="opacity: 0">
+          <div class="k" id="capK"></div>
+          <div class="t" id="capT"></div>
+          <div class="v" id="capV"></div>
+        </div>
+      </section>
+      <aside>
+        <fieldset>
+          <legend>Pack and pull (fixtures)</legend>
+          <label>Pack <select id="pack"></select></label>
+          <label>Pull <select id="pull"></select></label>
+        </fieldset>
+        <fieldset>
+          <legend>Play</legend>
+          <div class="row">
+            <button class="primary" id="rip">Rip pack</button>
+            <button id="reset">Reset</button>
+            <button id="pause">Pause</button>
+          </div>
+          <label>Speed
+            <select id="speed"><option value="1" selected>1×</option><option value="0.5">0.5×</option><option value="0.25">0.25×</option><option value="0.1">0.1×</option></select>
+          </label>
+          <label>Tear <select id="dir"><option value="1" selected>Left to right</option><option value="-1">Right to left</option></select></label>
+          <label><input type="checkbox" id="sound" /> Sound (original rip and slide cues)</label>
+          <label><input type="checkbox" id="reduce" /> Reduced motion</label>
+          <label><input type="checkbox" id="loop" /> Loop (rip, reveal, reset, repeat)</label>
+        </fieldset>
+        <fieldset>
+          <legend>Scrub (pauses)</legend>
+          <input type="range" id="scrub" min="0" max="7000" step="10" value="0" />
+          <div class="mono" id="clock">sealed · floating</div>
+          <div class="row" id="beats"></div>
+        </fieldset>
+        <fieldset>
+          <legend>Performance</legend>
+          <div class="mono" id="perf">–</div>
+        </fieldset>
+        <p class="note"><kbd>Space</kbd> rip / replay · <kbd>R</kbd> reset · <kbd>←</kbd><kbd>→</kbd> step 1 frame when paused · move the pointer over the pack while it floats.</p>
+      </aside>
+    </main>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

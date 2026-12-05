@@ -5,16 +5,59 @@ const DEG = Math.PI / 180
 const cache = new Map()
 const CACHE_VER = 'pouch7'
 
+// Rip deformation lives in the vertex shader. The pouch is drawn twice from one geometry: the body keeps everything below
+// the tear line, the strip everything above it (see FRAG). Every rip term is exactly zero at rest (uTension = uProg = 0),
+// so idle renders the pouch unchanged.
 const VERT = /* glsl */ `
 attribute float aKind;
+uniform float uTearV;
+uniform float uTension;
+uniform float uProg;
+uniform float uDir;
+uniform float uStrip;
 varying vec2 vUv;
 varying vec3 vN;
 varying vec3 vW;
 varying float vKind;
+varying float vTear;
+varying float vShade;
 void main() {
   vUv = uv;
   vKind = aKind;
-  vec4 w = modelMatrix * vec4(position, 1.0);
+  vTear = 0.0;
+  vShade = 1.0;
+  vec3 p = position;
+  float yT = uTearV * 3.0 - 1.5;
+  // How torn the seam is at this column: 0 ahead of the tear front, 1 well behind it.
+  float s = uDir > 0.0 ? uv.x : 1.0 - uv.x;
+  float t = clamp((uProg * 1.18 - s) / 0.18, 0.0, 1.0);
+  if (uTension > 0.0) {
+    // Foil under grip: crossing crinkles and a stretch away from the seam, strongest at the seam, relaxing behind the tear.
+    float band = exp(-pow((p.y - yT) / 0.42, 2.0));
+    float k = uTension * band * (1.0 - t);
+    float w = sin(p.x * 23.0 + p.y * 7.0) * sin(p.x * 9.0 - p.y * 15.0 + 1.7);
+    p.z += sign(p.z) * k * (0.012 + 0.02 * w);
+    p.y += k * 0.012 * sign(p.y - yT);
+    p.x *= 1.0 - k * 0.014;
+    vShade = 1.0 + k * w * 0.09;
+  }
+  if (t > 0.0) {
+    vTear = t;
+    if (uStrip > 0.5) {
+      // The strip lifts free of the seam and bends back a little, curling slightly more away from the seam, so its
+      // printed face stays in view.
+      float dy = p.y - yT;
+      float th = t * (0.32 + 1.1 * max(dy, 0.0));
+      float c = cos(th);
+      float sn = sin(th);
+      float y2 = yT + dy * c + p.z * sn + t * 0.055;
+      float z2 = p.z * c - dy * sn + t * 0.02;
+      p.x += uDir * t * t * 0.05;
+      p.y = y2;
+      p.z = z2;
+    }
+  }
+  vec4 w = modelMatrix * vec4(p, 1.0);
   vW = w.xyz;
   vN = normalize(mat3(modelMatrix) * normal);
   gl_Position = projectionMatrix * viewMatrix * w;
@@ -30,14 +73,42 @@ uniform vec3 uCam;
 uniform vec3 uSideTint;
 uniform float uSide;
 uniform float uFade;
+uniform float uCut;
+uniform float uStrip;
+uniform float uTearV;
+uniform float uTearAmp;
 varying vec2 vUv;
 varying vec3 vN;
 varying vec3 vW;
 varying float vKind;
+varying float vTear;
+varying float vShade;
+
+// The tear line across the seam, in UV: slow wander, faster ripple and a fine stepped jitter for torn fibres.
+// Mirrors tearCurve() in JS.
+float tearCurve(float u) {
+  float n = sin(u * 31.0 + 1.3) * 0.5 + sin(u * 73.0 + 0.4) * 0.3 + sin(u * 151.0 + 2.1) * 0.12;
+  float h = fract(sin(floor(u * 240.0) * 12.9898) * 43758.5453) - 0.5;
+  return uTearV + uTearAmp * (n + h * 0.35);
+}
+float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
 
 void main() {
   vec4 tex = texture2D(uMap, vUv);
   if (uFade < 0.02) discard;
+  // Rip: body and strip keep complementary sides of the same line, so the pack is seamless until it tears.
+  float torn = 0.0;
+  vec3 core = vec3(0.0);
+  if (uCut > 0.5) {
+    float d = vUv.y - tearCurve(vUv.x);
+    if (uStrip > 0.5) { if (d <= 0.0) discard; }
+    else if (d > 0.0) discard;
+    // Exposed foil core along a torn edge: a pale, fibrous rim of uneven width.
+    float fib = hash(floor(vUv * vec2(700.0, 1100.0)));
+    float e = 0.002 + 0.003 * fib;
+    torn = step(0.015, vTear) * (1.0 - smoothstep(0.0, e, abs(d))) * 0.9;
+    core = vec3(0.84, 0.83, 0.8) * (0.7 + 0.3 * fib);
+  }
   vec3 n = normalize(vN);
   vec3 view = normalize(uCam - vW);
   vec3 L = normalize(uLight);
@@ -46,9 +117,11 @@ void main() {
 
   if (vKind < 0.5) {
     // Printed face: approved artwork is drawn with its exact pixels. No lighting,
-    // limb darkening, fresnel or specular may change the art.
+    // limb darkening, fresnel or specular may change the art. (vShade and torn are exactly 1 and 0 at rest; they
+    // only crinkle the foil under tension and mark a torn edge during a rip.)
     if (tex.a < 0.08) discard;
-    gl_FragColor = vec4(tex.rgb * tex.a * fade, tex.a * fade);
+    vec3 rgb = mix(tex.rgb * vShade, core, torn);
+    gl_FragColor = vec4(rgb * tex.a * fade, tex.a * fade);
     return;
   }
 
@@ -56,7 +129,7 @@ void main() {
     float ndl = 0.28 + 0.5 * max(dot(n, L), 0.0) + 0.18 * max(dot(n, F), 0.0);
     float spec = pow(max(dot(n, normalize(L + view)), 0.0), 48.0);
     vec3 base = mix(uSideTint, tex.rgb, 0.7);
-    vec3 col = base * ndl + vec3(0.95, 0.9, 0.8) * spec * 0.18;
+    vec3 col = mix(base * ndl + vec3(0.95, 0.9, 0.8) * spec * 0.18, core, torn);
     float a = max(tex.a, 0.94) * fade;
     gl_FragColor = vec4(col * a, a);
     return;
@@ -64,7 +137,7 @@ void main() {
 
   if (tex.a < 0.08) discard;
   float ndl = 0.16 + 0.5 * max(dot(n, L), 0.0);
-  vec3 col = mix(uSideTint * 0.18, tex.rgb * 0.12, 0.35) * ndl;
+  vec3 col = mix(mix(uSideTint * 0.18, tex.rgb * 0.12, 0.35) * ndl, core * 0.8, torn);
   gl_FragColor = vec4(col * tex.a * fade, tex.a * fade);
 }
 `
@@ -289,7 +362,21 @@ function buildGeometry(img) {
     idx: buf.idx,
   }
   const edge = en ? [er / en / 255, eg / en / 255, eb / en / 255] : [0.45, 0.25, 0.8]
-  return { geo, edge }
+  // The tear runs through the plain foil band just under the top seal: 7.5% down this wrapper's own silhouette. Every
+  // approved wrapper keeps its seal within the top ~6% and its printing below ~11%, so one rule serves all of them.
+  const tearV = V(minY + TEAR_AT * spanY)
+  return { geo, edge, tearV }
+}
+
+const TEAR_AT = 0.075
+const TEAR_AMP = 0.0042
+
+/** The tear line in UV (mirrors tearCurve in FRAG). Exported for tests and tools. */
+export function tearCurve(u, tearV, amp = TEAR_AMP) {
+  const n = Math.sin(u * 31 + 1.3) * 0.5 + Math.sin(u * 73 + 0.4) * 0.3 + Math.sin(u * 151 + 2.1) * 0.12
+  const s = Math.sin(Math.floor(u * 240) * 12.9898) * 43758.5453
+  const h = s - Math.floor(s) - 0.5
+  return tearV + amp * (n + h * 0.35)
 }
 
 function makeGeometry(data) {
@@ -307,8 +394,8 @@ async function getAssets(src) {
   if (cache.has(key)) return cache.get(key)
   const pending = (async () => {
     const img = await loadImage(src)
-    const { geo, edge } = buildGeometry(img)
-    return { img, geo, edge }
+    const { geo, edge, tearV } = buildGeometry(img)
+    return { img, geo, edge, tearV }
   })()
   cache.set(key, pending)
   return pending
@@ -334,29 +421,69 @@ function pose(over = {}) {
   }
 }
 
+// The slab waits inside the pouch, square to it, until the tear opens the top; then it slides out through the opening
+// and the pack drops away beneath it. While it is inside, its pose matches the body's so it never pokes through the foil.
+const INSIDE = { slx: 0, sly: -0.12, slz: 0, slrx: 0.04, slry: 0.14, slsc: 1.25 }
 const RIP_POSE = {
-  enter: pose(),
-  wind: pose({ sx: 1.03, sy: 0.97, cam: 0.96, brx: 0.08 }),
-  hit: pose({ sx: 1.01, sy: 0.99, cam: 0.94, slop: 0 }),
-  tear: pose({
-    by: -0.28, bz: -0.18, brx: 0.22, fade: 0.85, cam: 0.9, look: 0.08,
-    sly: 0.22, slz: 0.28, slrx: -0.06, slry: 0.1, slsc: 0.88, slop: 1,
-  }),
-  bloom: pose({
-    by: -0.7, bz: -0.42, brx: 0.35, bry: -0.12, fade: 0.25, scale: 0.86, cam: 0.84, look: 0.12,
-    sly: 0.18, slz: 0.42, slrx: -0.1, slry: 0.16, slsc: 1.02, slop: 1,
-  }),
+  enter: pose({ ...INSIDE }),
+  // Grip: the foil is pulled taut across the seal, the top tips back a touch, the camera finds the seam.
+  // `cam` is relative to the idle float's camera distance: 1 is exactly the floating framing, 1.21 the rip's wide one.
+  wind: pose({ ...INSIDE, sx: 1.02, sy: 0.985, brx: 0.08, slrx: 0.08, cam: 0.97, look: 0.06 }),
+  // The nick at the notch.
+  hit: pose({ ...INSIDE, sx: 1.012, sy: 0.99, brx: 0.09, slrx: 0.09, brz: -0.012, cam: 0.955, look: 0.08 }),
+  tear: pose({ ...INSIDE, brx: 0.1, slrx: 0.1, by: -0.04, cam: 0.97, look: 0.1, slop: 1 }),
+  // The slab slides up out of the opened top; the camera widens with it.
+  bloom: pose({ ...INSIDE, brx: 0.06, slrx: 0.06, by: -0.08, cam: 1.14, look: 0.38, sly: 0.92, slop: 1 }),
+  // The pack drops away and fades; the slab comes forward to centre.
   hold: pose({
-    by: -0.9, bz: -0.55, fade: 0, scale: 0.8, cam: 0.86, look: 0.1,
-    sly: 0.12, slz: 0.38, slrx: -0.08, slry: 0.14, slsc: 1.06, slop: 1,
+    by: -1.9, bz: -0.3, brx: 0.12, fade: 0, scale: 0.94, cam: 1.21, look: 0.06,
+    slx: 0, sly: 0.08, slz: 0.42, slrx: -0.03, slry: 0.1, slsc: 1.42, slop: 1,
   }),
   reveal: pose({
-    fade: 0, scale: 0.7, cam: 0.92,
-    sly: 0.08, slz: 0.2, slrx: -0.04, slry: 0.18, slsc: 1.08, slop: 0,
+    by: -1.9, bz: -0.3, brx: 0.12, fade: 0, scale: 0.94, cam: 1.21, look: 0.04,
+    slx: 0, sly: 0.06, slz: 0.46, slrx: -0.02, slry: 0.03, slsc: 1.46, slop: 1,
   }),
 }
 
-const RIP_K = { enter: 6, wind: 5, hit: 12, tear: 3.2, bloom: 2.5, hold: 3.4, reveal: 4 }
+const RIP_K = { enter: 6, wind: 5, hit: 12, tear: 3.2, bloom: 2.2, hold: 3.4, reveal: 4 }
+// Per-key rate multipliers: in `hold` the slab moves forward more slowly than the pack drops, so the pack has cleared
+// the slab before the slab passes the foil's plane.
+const RIP_RATE = { slz: 0.45 }
+
+/**
+ * The rip, as a timeline on the beats the original rip driver used (RipScene: enter 0, wind 700, hit 1500, tear 1720,
+ * bloom 3200, hold 4600, reveal 6400 ms). Its sound cues (rip noise from `tear` for 0.75 s, slide from `bloom`) stay
+ * in sync: the tear runs across the seam inside the rip noise.
+ */
+export const RIP_BEATS = [['enter', 0], ['wind', 700], ['hit', 1500], ['tear', 1720], ['bloom', 3200], ['hold', 4600], ['reveal', 6400]]
+export const RIP_END = 6400
+const TEAR = { nick: [1500, 1600], run: [1720, 2440], fly: [2360, 3000] }
+
+const clamp01 = (x) => Math.min(1, Math.max(0, x))
+const smooth = (x) => { const c = clamp01(x); return c * c * (3 - 2 * c) }
+const span = (t, [a, b]) => clamp01((t - a) / (b - a))
+
+export function ripBeatAt(T) {
+  let beat = RIP_BEATS[0][0]
+  for (const [name, at] of RIP_BEATS) if (T >= at) beat = name
+  return beat
+}
+
+/** Tension, tear progress and strip throw at time T (ms). Pure, so a rip can be scrubbed and replayed exactly. */
+export function ripCurves(T) {
+  // Tension builds through the grip with a faint tremor, and holds while the tear runs (the shader relaxes it behind
+  // the tear front).
+  const grip = smooth(span(T, [700, 1500]))
+  const tremor = T > 700 && T < 1720 ? 0.06 * Math.sin(T * 0.045) * grip : 0
+  const tension = T >= TEAR.run[1] ? 0 : clamp01(grip + tremor)
+  // A nick at the notch, a held breath, then the tear runs across the seam in stick-slip bursts. Monotonic: the slip
+  // term never outruns the run.
+  const nick = 0.05 * smooth(span(T, TEAR.nick))
+  const x = span(T, TEAR.run)
+  const slip = x - (Math.sin(x * Math.PI * 8) / (Math.PI * 8)) * 0.55
+  const prog = T < TEAR.run[0] ? nick : 0.05 + 0.95 * smooth(slip)
+  return { tension, prog, fly: span(T, TEAR.fly) }
+}
 
 function buildSlab() {
   const group = new THREE.Group()
@@ -371,7 +498,9 @@ function buildSlab() {
     new THREE.PlaneGeometry(w * 0.97, h * 0.97),
     new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.1 }),
   )
-  glass.position.z = d / 2 + 0.003
+  // Slim enough to ride inside the pouch's thinnest part (the seal band) without touching the foil.
+  box.scale.z = 0.45
+  glass.position.z = (d * 0.45) / 2 + 0.003
   group.add(box)
   group.add(glass)
   group.visible = false
@@ -430,10 +559,14 @@ export function createPackEngine(canvas, opts) {
     // Idle leaves headroom for the float and pointer tilt, scaled with its strength (1.22 at full, 1.15 at half).
     const pad = state.mode === 'rip' ? 1.48 : 1.08 + 0.14 * (opts.amp ?? 1)
     const dist = (packH * pad / 2) / Math.tan((camera.fov * Math.PI) / 360)
-    camera.position.set(0, 0.04, dist)
-    camera.lookAt(0, 0, 0)
+    // A running rip eases the camera to its framing (applyRip); everything else places it directly.
+    if (!state.rip) {
+      camera.position.set(0, 0.04, dist)
+      camera.lookAt(0, 0, 0)
+    }
     camera.updateProjectionMatrix()
-    state.baseZ = dist
+    // The rip's camera beats are relative to the idle framing, so the rip starts exactly where the float left the camera.
+    state.baseZ = (packH * (1.08 + 0.14 * (opts.amp ?? 1)) / 2) / Math.tan((camera.fov * Math.PI) / 360)
   }
 
   const makeMat = () => {
@@ -447,6 +580,14 @@ export function createPackEngine(canvas, opts) {
         uSideTint: { value: new THREE.Color(opts.tier === 'master' ? '#c9a227' : '#7c3aed') },
         uSide: { value: 0 },
         uFade: { value: 1 },
+        // Rip state. All zero at rest: the pouch renders exactly as before.
+        uCut: { value: 0 },
+        uStrip: { value: 0 },
+        uTension: { value: 0 },
+        uProg: { value: 0 },
+        uDir: { value: opts.tearDir ?? 1 },
+        uTearV: { value: 0.93 },
+        uTearAmp: { value: TEAR_AMP },
       },
       vertexShader: VERT,
       fragmentShader: FRAG,
@@ -459,7 +600,7 @@ export function createPackEngine(canvas, opts) {
   }
 
   const boot = async () => {
-    const { geo: data, img, edge } = await getAssets(opts.src)
+    const { geo: data, img, edge, tearV } = await getAssets(opts.src)
     if (state.disposed) return
     const geo = makeGeometry(data)
     geo.computeBoundingBox()
@@ -472,19 +613,44 @@ export function createPackEngine(canvas, opts) {
     const leftMat = makeMat()
     leftMat.uniforms.uMap.value = tex
     leftMat.uniforms.uSideTint.value.setRGB(edge[0], edge[1], edge[2])
+    leftMat.uniforms.uTearV.value = tearV
     const leftMesh = new THREE.Mesh(geo, leftMat)
     leftG.add(leftMesh)
+    // The tear strip: the same geometry, texture and artwork, keeping only what lies above the tear line. It rides with
+    // the body (inside leftG) and is thrown from a pivot at its own centre once it tears free.
+    const stripMat = makeMat()
+    stripMat.uniforms.uMap.value = tex
+    stripMat.uniforms.uSideTint.value.setRGB(edge[0], edge[1], edge[2])
+    stripMat.uniforms.uTearV.value = tearV
+    stripMat.uniforms.uStrip.value = 1
+    stripMat.uniforms.uCut.value = 1
+    const stripMesh = new THREE.Mesh(geo, stripMat)
+    const yStrip = tearV * 3 - 1.5 + 0.1
+    rightG.position.set(0, yStrip, 0)
+    stripMesh.position.set(0, -yStrip, 0)
+    rightG.add(stripMesh)
+    root.remove(rightG)
+    leftG.add(rightG)
     rightG.visible = false
+    state.bodyMat = leftMat
+    state.stripMat = stripMat
+    state.stripPivot = yStrip
     if (state.mode === 'rip') {
-      const slab = buildSlab()
-      scene.add(slab.group)
-      state.slab = slab.group
-      state.slabFront = slab.front
-      state.slabBox = slab.box
+      ensureSlab()
       if (opts.slabSrc) loadSlab(opts.slabSrc)
+      startRip({ at: state.beat ? beatTime(state.beat) : 0, external: true })
     }
     state.ready = true
     fit()
+  }
+
+  const ensureSlab = () => {
+    if (state.slab) return
+    const slab = buildSlab()
+    root.add(slab.group)
+    state.slab = slab.group
+    state.slabFront = slab.front
+    state.slabBox = slab.box
   }
 
   boot().catch(() => {})
@@ -492,7 +658,10 @@ export function createPackEngine(canvas, opts) {
   const loadSlab = (url) => {
     if (!url || url === state.slabUrl || !state.slabFront) return
     state.slabUrl = url
-    loadImage(url).then((img) => {
+    // A card image the page already showed as a plain <img> can sit in the HTTP cache without its CORS header, which
+    // WebGL cannot use; one retry under a distinct URL fetches a CORS copy.
+    const bust = url.startsWith('data:') || url.startsWith('blob:') ? null : `${url}${url.includes('?') ? '&' : '?'}gl=1`
+    loadImage(url).catch((e) => (bust ? loadImage(bust) : Promise.reject(e))).then((img) => {
       if (state.disposed) return
       const tex = makeTexture(img, renderer)
       state.slabTex = tex
@@ -528,19 +697,80 @@ export function createPackEngine(canvas, opts) {
     if (L) L.set(-0.32 + p.x * 0.08, 0.56 - p.y * 0.06, 0.92)
   }
 
-  const applyRip = (dt) => {
+  // The idle float's angles at time t, without applying them (mirrors applyIdle). The rip hands off from these, so the
+  // pack never snaps from its float into the rip.
+  const idleAngles = (t) => {
+    const o = state.pose
+    const p = state.ptr
+    const s = t * 0.001
+    if (state.reduce) return { yaw: o.yaw * DEG, pitch: o.pitch * DEG, lift: 0 }
+    return {
+      yaw: (o.yaw + Math.sin(s / o.period + o.phase) * o.yawAmp + p.x * 8) * DEG,
+      pitch: (o.pitch + Math.cos(s / (o.period * 1.18) + o.phase) * o.pitchAmp + p.y * -6) * DEG,
+      lift: Math.sin(s / o.bob + o.phase) * o.bobAmp * 0.006 + p.z * 0.004,
+    }
+  }
+
+  const beatTime = (beat) => (RIP_BEATS.find(([b]) => b === beat) || RIP_BEATS[0])[1]
+
+  // Advance the rip clock (ms, scaled by speed) and fire beats as they are crossed.
+  const ripStep = (dtMs) => {
+    const r = state.rip
+    if (!r) return
+    if (!r.paused) r.T = Math.min(RIP_END + 2000, r.T + dtMs * r.speed)
+    const beat = ripBeatAt(r.T)
+    if (beat !== state.beat) {
+      state.beat = beat
+      r.onBeat?.(beat, r.T)
+    }
+  }
+
+  const applyRip = (dt, now) => {
+    const r = state.rip
     const target = RIP_POSE[state.beat] || RIP_POSE.enter
     const k = RIP_K[state.beat] || 6
     const t = 1 - Math.exp(-k * dt)
     const c = state.cur
-    Object.keys(target).forEach((key) => { c[key] = lerp(c[key], target[key], t) })
+    Object.keys(target).forEach((key) => {
+      const rate = RIP_RATE[key]
+      c[key] = lerp(c[key], target[key], rate ? 1 - Math.exp(-k * rate * dt) : t)
+    })
     leftG.position.set(c.bx, c.by, c.bz)
     leftG.rotation.set(c.brx, c.bry, c.brz)
-    leftG.visible = c.fade > 0.03
-    root.rotation.set(0.03, 0.1, 0)
+    // The pouch's exit fade is exponential; remap it so its long tail ends at zero instead of a faint ghost behind the slab.
+    const packFade = Math.max(0, (c.fade - 0.12) / 0.88)
+    leftG.visible = packFade > 0.02
+    // Hand-off: the float keeps running and fades out over the first half-second, so the pack settles into the rip.
+    const w = r ? Math.exp(-r.T / 420) : 0
+    const idle = idleAngles(now)
+    root.rotation.set(lerp(0.03, idle.pitch, w), lerp(0.1, idle.yaw, w), 0)
+    root.position.y = idle.lift * w
     root.scale.set(c.sx * c.scale, c.sy * c.scale, c.scale)
-    state.mats.forEach((m) => { m.uniforms.uFade.value = c.fade })
-    if (state.baseZ) camera.position.z = lerp(camera.position.z, state.baseZ * c.cam, t)
+
+    const cv = ripCurves(r ? r.T : RIP_END)
+    const body = state.bodyMat
+    const strip = state.stripMat
+    if (body && strip) {
+      for (const m of [body, strip]) {
+        m.uniforms.uTension.value = cv.tension
+        m.uniforms.uProg.value = cv.prog
+      }
+      body.uniforms.uCut.value = 1
+      body.uniforms.uFade.value = packFade
+      strip.uniforms.uLight.value.copy(body.uniforms.uLight.value)
+      // The torn strip is thrown up and away from the tear, tumbling, and fades as it leaves.
+      const f = cv.fly
+      const dir = body.uniforms.uDir.value
+      const ease = 1 - (1 - f) * (1 - f)
+      rightG.position.set(dir * 0.85 * ease, state.stripPivot + 0.55 * f - 0.25 * f * f, 0.35 * f)
+      // Tipped toward the viewer as it goes, so the wrapper's printed seal stays readable until it fades.
+      rightG.rotation.set(0.45 * f, dir * 0.3 * f, -dir * 0.85 * f)
+      strip.uniforms.uFade.value = packFade * (1 - smooth((f - 0.45) / 0.55))
+      rightG.visible = f < 1
+    }
+
+    if (state.baseZ) camera.position.z = lerp(camera.position.z, state.baseZ * c.cam, 1 - Math.exp(-2.6 * dt))
+    camera.position.y = lerp(camera.position.y, 0.04, t)
     camera.lookAt(0, c.look, 0)
     if (state.slab) {
       state.slab.position.set(c.slx, c.sly, c.slz)
@@ -554,18 +784,94 @@ export function createPackEngine(canvas, opts) {
     }
   }
 
+  const startRip = ({ at = 0, speed = 1, onBeat, external = false } = {}) => {
+    ensureSlab()
+    state.rip = { T: at, speed, onBeat, paused: false, external }
+    state.mode = 'rip'
+    state.beat = null
+    state.cur = { ...RIP_POSE.enter }
+    rightG.visible = !!state.stripMat
+    fit()
+  }
+
+  // Back to the sealed, floating pack. Only used after a rip (for replays); the idle float itself is untouched.
+  const resetRip = () => {
+    state.rip = null
+    state.mode = 'idle'
+    state.beat = null
+    state.cur = { ...RIP_POSE.enter }
+    leftG.position.set(0, 0, 0)
+    leftG.rotation.set(0, 0, 0)
+    leftG.visible = true
+    root.scale.set(1, 1, 1)
+    rightG.visible = false
+    for (const m of [state.bodyMat, state.stripMat]) {
+      if (!m) continue
+      m.uniforms.uTension.value = 0
+      m.uniforms.uProg.value = 0
+    }
+    if (state.bodyMat) {
+      state.bodyMat.uniforms.uCut.value = 0
+      state.bodyMat.uniforms.uFade.value = 0
+    }
+    state.fadeIn = 0
+    if (state.slab) state.slab.visible = false
+    fit()
+  }
+
   return {
     setPointer(p) { if (p) state.ptr = p },
-    setBeat(beat) { state.beat = beat },
+    // Kept for beat-driven callers (the original RipScene): a beat jumps the rip clock to that beat's time.
+    setBeat(beat) {
+      if (!beat) return
+      if (!state.rip) startRip({ at: beatTime(beat), external: true })
+      else state.rip.T = Math.max(state.rip.T, beatTime(beat))
+    },
     setPose(pose) { if (pose) state.pose = pose },
-    setSlab(url) { loadSlab(url) },
+    setSlab(url) { ensureSlab(); loadSlab(url) },
     setReduce(v) { state.reduce = v },
+    /** Rip the pack open from wherever it is floating. Reduced motion goes straight to the revealed slab. */
+    rip({ slabSrc, speed = 1, onBeat } = {}) {
+      startRip({ speed, onBeat })
+      if (slabSrc) loadSlab(slabSrc)
+      if (state.reduce) this.seek(RIP_END)
+    },
+    /** Jump the rip to time T (ms), replaying it deterministically from the start so the pose is exactly as it plays. */
+    seek(T) {
+      const r = state.rip
+      startRip({ speed: r?.speed ?? 1, onBeat: r?.onBeat })
+      state.rip.paused = r?.paused ?? false
+      const step = 1000 / 60
+      const now = performance.now()
+      let sim = 0
+      while (sim < T) {
+        const d = Math.min(step, T - sim)
+        state.rip.T = sim + d
+        sim += d
+        const beat = ripBeatAt(state.rip.T)
+        if (beat !== state.beat) state.beat = beat
+        applyRip(d / 1000, now)
+      }
+    },
+    setSpeed(v) { if (state.rip) state.rip.speed = v },
+    setPaused(v) { if (state.rip) state.rip.paused = v },
+    ripTime() { return state.rip ? state.rip.T : null },
+    reset: resetRip,
     frame(now) {
       if (state.disposed) return
       const dt = Math.min(0.05, (now - state.last) / 1000)
       state.last = now
-      if (state.mode === 'rip') applyRip(dt)
-      else applyIdle(now)
+      if (state.mode === 'rip') {
+        const r = state.rip
+        ripStep(dt * 1000)
+        applyRip(r && !r.paused ? dt * r.speed : 0, now)
+      } else {
+        applyIdle(now)
+        if (state.fadeIn !== undefined && state.fadeIn < 1 && state.bodyMat) {
+          state.fadeIn = Math.min(1, state.fadeIn + dt * 3)
+          state.bodyMat.uniforms.uFade.value = state.fadeIn
+        }
+      }
       state.mats.forEach((m) => { m.uniforms.uCam.value.copy(camera.position) })
       renderer.render(scene, camera)
     },
