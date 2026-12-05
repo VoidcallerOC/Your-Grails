@@ -1,14 +1,30 @@
 import { count } from "./format";
 import type { Pack } from "./types";
 
-/** Locked, approved pack artwork (public/packs/README.md). Unknown tiers render no art rather than a stand-in. */
-const ART: Record<string, string> = {
-  pro: "/packs/pro-chase-front.webp",
-  master: "/packs/master-vault-front.webp",
+/**
+ * Locked, approved pack artwork (public/packs/README.md), by game, then tier. Unknown tiers render no art rather than a
+ * stand-in. A game with its own artwork never borrows another game's wrapper: a One Piece pack without approved art
+ * renders none, never a Pokémon pouch.
+ */
+const ART: Record<string, Record<string, string>> = {
+  pokemon: {
+    pro: "/packs/pro-chase-front.webp",
+    master: "/packs/master-vault-front.webp",
+  },
+  onepiece: {
+    master: "/packs/grand-line-front.webp",
+  },
 };
+/** The original wrappers, for packs from a game that has no artwork of its own. */
+const LEGACY = ART.pokemon;
 
-export function packArtSrc(tier: string): string | undefined {
-  return ART[tier.toLowerCase()];
+/** Production spells categories loosely ("onepiece", "One Piece"); compare letters and digits only. */
+const gameKey = (category: string | undefined) => (category ?? "").toLowerCase().replace(/[^a-z0-9]/g, "");
+
+export function packArtSrc(tier: string, category?: string): string | undefined {
+  const t = tier.toLowerCase();
+  const own = ART[gameKey(category)];
+  return own ? own[t] : LEGACY[t];
 }
 
 export function packAvailability(p: Pack): { ok: boolean; text: string } {
@@ -25,6 +41,7 @@ export function tierColor(label: string | undefined, i = 0): string {
   return (label && TIER[label.toLowerCase()]) || TIER_ORDER[Math.min(i, TIER_ORDER.length - 1)];
 }
 
-/** Each pack's own light: the colour of its artwork. */
-const GLOW: Record<string, string> = { pro: "143, 124, 248", master: "212, 168, 75" };
-export const glow = (tier: string) => GLOW[tier.toLowerCase()] ?? "212, 168, 75";
+/** Each pack's own light: the colour of its artwork. The Grand Line's is the mean of its antique-gold foil. */
+const GLOW: Record<string, string> = { pro: "143, 124, 248", master: "212, 168, 75", "onepiece:master": "201, 157, 93" };
+export const glow = (tier: string, category?: string) =>
+  GLOW[`${gameKey(category)}:${tier.toLowerCase()}`] ?? GLOW[tier.toLowerCase()] ?? "212, 168, 75";

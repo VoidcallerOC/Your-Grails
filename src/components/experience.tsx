@@ -67,13 +67,14 @@ function useCountUp(target: number | null, run: boolean, ms = 900) {
  * THE REVEAL, as an event. Replays a real reveal from this pack: the sealed pack, the flash in the pull's tier colour,
  * the slab rising, the value counting up. It is a replay of production data, labelled as one; nothing is drawn for you.
  */
-export function RevealReplay({ pull, tier, now }: { pull: Pull; tier: string; now: number }) {
+export function RevealReplay({ pull, tier, category, now }: { pull: Pull; tier: string; category?: string; now: number }) {
   const [phase, setPhase] = useState<"done" | "sealed" | "flash" | "rise">("done");
   const timers = useRef<number[]>([]);
   const color = tierColor(pull.pullTier);
-  const rgb = glow(tier);
+  const rgb = glow(tier, category);
   const value = useCountUp(pull.valueUsd, phase === "rise");
-  const art = packArtSrc(tier);
+  // The sealed pack in the replay is this pack's own wrapper: a One Piece reveal never shows a Pokémon pouch.
+  const art = packArtSrc(tier, category);
 
   const play = () => {
     timers.current.forEach(clearTimeout);

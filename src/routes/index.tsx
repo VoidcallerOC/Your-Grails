@@ -183,9 +183,9 @@ function Home() {
           </div>
           {firstPack && (
             <div className="relative mx-auto grid w-full max-w-md grid-cols-[1fr_auto_1fr] items-center" aria-hidden="true">
-              <div className="-rotate-6"><PackPedestal tier={firstPack.tier} name={firstPack.name} /></div>
+              <div className="-rotate-6"><PackPedestal tier={firstPack.tier} category={firstPack.category} name={firstPack.name} /></div>
               <span className="shout px-2 text-5xl text-live sm:text-6xl">VS</span>
-              <div className="rotate-6"><PackPedestal tier={firstPack.tier} name={firstPack.name} /></div>
+              <div className="rotate-6"><PackPedestal tier={firstPack.tier} category={firstPack.category} name={firstPack.name} /></div>
             </div>
           )}
         </div>
@@ -199,7 +199,7 @@ function Home() {
           {STEPS.map(([t, d], i) => (
             <li key={t} className="rise relative">
               <div className="relative z-10 mx-auto flex h-[172px] items-end justify-center" aria-hidden="true">
-                {i === 0 && firstPack && <div className="w-[104px]"><PackPedestal tier={firstPack.tier} name={firstPack.name} /></div>}
+                {i === 0 && firstPack && <div className="w-[104px]"><PackPedestal tier={firstPack.tier} category={firstPack.category} name={firstPack.name} /></div>}
                 {i === 1 && latestPull?.image && (
                   <div className="relative">
                     <span className="absolute inset-[-30%] rounded-full" style={{ background: `radial-gradient(closest-side, ${tierColor(latestPull.pullTier)}55, transparent)` }} />

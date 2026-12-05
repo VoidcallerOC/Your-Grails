@@ -2,8 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { packArtSrc } from "@/lib/packs";
 
 /** Flat pack art: exact pixels, no filters. Used on lists and the homepage. */
-export function PackArt({ tier, name, eager = false }: { tier: string; name: string; eager?: boolean }) {
-  const src = packArtSrc(tier);
+export function PackArt({ tier, category, name, eager = false }: { tier: string; category?: string; name: string; eager?: boolean }) {
+  const src = packArtSrc(tier, category);
   if (!src) return <div className="flex aspect-[2/3] items-center justify-center text-sm text-muted">{name}</div>;
   return (
     <img
@@ -25,6 +25,7 @@ export function PackArt({ tier, name, eager = false }: { tier: string; name: str
  */
 export function LivePack({
   tier,
+  category,
   name,
   eager = false,
   phase = 0,
@@ -32,6 +33,8 @@ export function LivePack({
   minWidth = 0,
 }: {
   tier: string;
+  /** The pack's game (production's `category`): artwork is chosen by game and tier. */
+  category?: string;
   name: string;
   eager?: boolean;
   phase?: number;
@@ -40,7 +43,7 @@ export function LivePack({
   /** Only go live at or above this viewport width (px); narrower screens keep the flat art. */
   minWidth?: number;
 }) {
-  const src = packArtSrc(tier);
+  const src = packArtSrc(tier, category);
   const boxRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const ptr = useRef({ x: 0, y: 0, z: 0 });
@@ -95,7 +98,7 @@ export function LivePack({
       onPointerLeave={() => (ptr.current = { x: 0, y: 0, z: 0 })}
     >
       <div className={live ? "invisible" : ""}>
-        <PackArt tier={tier} name={name} eager={eager} />
+        <PackArt tier={tier} category={category} name={name} eager={eager} />
       </div>
       <canvas ref={canvasRef} className={`absolute inset-0 h-full w-full ${live ? "" : "hidden"}`} aria-hidden="true" />
     </div>
@@ -103,10 +106,10 @@ export function LivePack({
 }
 
 /** Pack detail stage: the live pack at its largest. */
-export function PackStage({ tier, name }: { tier: string; name: string }) {
+export function PackStage({ tier, category, name }: { tier: string; category?: string; name: string }) {
   return (
     <div className="mx-auto w-full max-w-[420px]">
-      <LivePack tier={tier} name={name} eager />
+      <LivePack tier={tier} category={category} name={name} eager />
     </div>
   );
 }

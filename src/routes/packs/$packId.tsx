@@ -34,7 +34,7 @@ function PackPage() {
       {pack.ok && (() => {
           const p = pack.data;
           const avail = packAvailability(p);
-          const rgb = glow(p.tier);
+          const rgb = glow(p.tier, p.category);
           return (
             <>
               {/* The product on its plinth. */}
@@ -42,7 +42,7 @@ function PackPage() {
                 <div className="pointer-events-none absolute inset-0" style={{ background: `radial-gradient(700px 520px at 28% 52%, rgba(${rgb},0.16), transparent 70%)` }} aria-hidden="true" />
                 <div className="wrap relative grid grid-cols-1 items-center gap-10 pb-16 pt-8 lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)] lg:gap-16">
                   <div className="mx-auto w-full max-w-[300px] sm:max-w-[380px] lg:max-w-[440px]">
-                    <PackStage tier={p.tier} name={p.name} />
+                    <PackStage tier={p.tier} category={p.category} name={p.name} />
                   </div>
                   <div>
                     <p className="eyebrow first-letter:uppercase" style={{ color: `rgb(${rgb})` }}>{p.tier} tier · {p.category}</p>
@@ -105,7 +105,7 @@ function PackPage() {
               {/* The reveal, as an event: the latest real pull from this pack, replayed. */}
               {pulls.ok && pulls.data[0] && (
                 <section className="wrap mt-20">
-                  <RevealReplay pull={pulls.data[0]} tier={p.tier} now={fetchedAt} />
+                  <RevealReplay pull={pulls.data[0]} tier={p.tier} category={p.category} now={fetchedAt} />
                 </section>
               )}
 
