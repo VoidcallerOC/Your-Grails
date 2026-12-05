@@ -15,5 +15,6 @@ export default defineConfig(({ command, isPreview }) => ({
     ...(command === "build" || isPreview ? [nitro({ preset: "vercel" })] : []),
     viteReact(),
   ],
-  test: { include: ["src/**/*.test.ts"], environment: "node" },
+  // Vitest does not apply resolve.tsconfigPaths; mirror tsconfig's "@/*" so component tests can import app modules.
+  test: { include: ["src/**/*.test.ts"], environment: "node", alias: { "@/": new URL("./src/", import.meta.url).pathname } },
 }));

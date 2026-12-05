@@ -52,9 +52,9 @@ function Battles() {
           </div>
           {poster && (
             <div className="relative mx-auto grid w-full max-w-md grid-cols-[1fr_auto_1fr] items-center" aria-hidden="true">
-              <div className="-rotate-[8deg]"><PackPedestal tier={poster.tier} name={poster.name} eager /></div>
+              <div className="-rotate-[8deg]"><PackPedestal tier={poster.tier} category={poster.category} name={poster.name} eager /></div>
               <span className="shout px-1 text-6xl text-live sm:text-7xl">VS</span>
-              <div className="rotate-[8deg]"><PackPedestal tier={poster.tier} name={poster.name} eager /></div>
+              <div className="rotate-[8deg]"><PackPedestal tier={poster.tier} category={poster.category} name={poster.name} eager /></div>
             </div>
           )}
         </div>
@@ -89,7 +89,7 @@ function Battles() {
               <div className="mt-8 grid grid-cols-1 gap-6 sm:grid-cols-2">
                 {list.map((p) => (
                   <article key={p.id} className="panel grid grid-cols-[96px_minmax(0,1fr)] items-center gap-5 p-5">
-                    <PackPedestal tier={p.tier} name={p.name} />
+                    <PackPedestal tier={p.tier} category={p.category} name={p.name} />
                     <div>
                       <h3 className="font-display text-xl font-semibold italic">{p.name}</h3>
                       <p className="money mt-1 text-2xl">{usd(p.priceUsd)} <span className="font-sans text-xs font-normal text-muted">a side</span></p>
