@@ -25,6 +25,7 @@ import { Route as MarketIndexRouteImport } from './routes/market/index'
 import { Route as MarketListingIdRouteImport } from './routes/market/$listingId'
 import { Route as PacksIndexRouteImport } from './routes/packs/index'
 import { Route as PacksPackIdRouteImport } from './routes/packs/$packId'
+import { Route as PreviewRevealRouteImport } from './routes/preview/reveal'
 import { Route as UUsernameRouteImport } from './routes/u/$username'
 import { Route as UAddressAddressRouteImport } from './routes/u/address/$address'
 
@@ -108,6 +109,11 @@ const PacksPackIdRoute = PacksPackIdRouteImport.update({
   path: '/packs/$packId',
   getParentRoute: () => rootRouteImport,
 } as any)
+const PreviewRevealRoute = PreviewRevealRouteImport.update({
+  id: '/preview/reveal',
+  path: '/preview/reveal',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const UUsernameRoute = UUsernameRouteImport.update({
   id: '/u/$username',
   path: '/u/$username',
@@ -134,6 +140,7 @@ export interface FileRoutesByFullPath {
   '/trading': typeof TradingRoute
   '/market/$listingId': typeof MarketListingIdRoute
   '/packs/$packId': typeof PacksPackIdRoute
+  '/preview/reveal': typeof PreviewRevealRoute
   '/u/$username': typeof UUsernameRoute
   '/market/': typeof MarketIndexRoute
   '/packs/': typeof PacksIndexRoute
@@ -154,6 +161,7 @@ export interface FileRoutesByTo {
   '/trading': typeof TradingRoute
   '/market/$listingId': typeof MarketListingIdRoute
   '/packs/$packId': typeof PacksPackIdRoute
+  '/preview/reveal': typeof PreviewRevealRoute
   '/u/$username': typeof UUsernameRoute
   '/market': typeof MarketIndexRoute
   '/packs': typeof PacksIndexRoute
@@ -175,6 +183,7 @@ export interface FileRoutesById {
   '/trading': typeof TradingRoute
   '/market/$listingId': typeof MarketListingIdRoute
   '/packs/$packId': typeof PacksPackIdRoute
+  '/preview/reveal': typeof PreviewRevealRoute
   '/u/$username': typeof UUsernameRoute
   '/market/': typeof MarketIndexRoute
   '/packs/': typeof PacksIndexRoute
@@ -197,6 +206,7 @@ export interface FileRouteTypes {
     | '/trading'
     | '/market/$listingId'
     | '/packs/$packId'
+    | '/preview/reveal'
     | '/u/$username'
     | '/market/'
     | '/packs/'
@@ -217,6 +227,7 @@ export interface FileRouteTypes {
     | '/trading'
     | '/market/$listingId'
     | '/packs/$packId'
+    | '/preview/reveal'
     | '/u/$username'
     | '/market'
     | '/packs'
@@ -237,6 +248,7 @@ export interface FileRouteTypes {
     | '/trading'
     | '/market/$listingId'
     | '/packs/$packId'
+    | '/preview/reveal'
     | '/u/$username'
     | '/market/'
     | '/packs/'
@@ -258,6 +270,7 @@ export interface RootRouteChildren {
   TradingRoute: typeof TradingRoute
   MarketListingIdRoute: typeof MarketListingIdRoute
   PacksPackIdRoute: typeof PacksPackIdRoute
+  PreviewRevealRoute: typeof PreviewRevealRoute
   UUsernameRoute: typeof UUsernameRoute
   MarketIndexRoute: typeof MarketIndexRoute
   PacksIndexRoute: typeof PacksIndexRoute
@@ -378,6 +391,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PacksPackIdRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/preview/reveal': {
+      id: '/preview/reveal'
+      path: '/preview/reveal'
+      fullPath: '/preview/reveal'
+      preLoaderRoute: typeof PreviewRevealRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/u/$username': {
       id: '/u/$username'
       path: '/u/$username'
@@ -410,6 +430,7 @@ const rootRouteChildren: RootRouteChildren = {
   TradingRoute: TradingRoute,
   MarketListingIdRoute: MarketListingIdRoute,
   PacksPackIdRoute: PacksPackIdRoute,
+  PreviewRevealRoute: PreviewRevealRoute,
   UUsernameRoute: UUsernameRoute,
   MarketIndexRoute: MarketIndexRoute,
   PacksIndexRoute: PacksIndexRoute,

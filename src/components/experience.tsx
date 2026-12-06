@@ -79,7 +79,22 @@ function canRip3d() {
  * out, and its beats drive the flash and the caption. Without WebGL, or if the pouch fails to load, it falls back to the
  * flat replay; under reduced motion it shows the result directly.
  */
-export function RevealReplay({ pull, tier, category, now }: { pull: Pull; tier: string; category?: string; now: number }) {
+export function RevealReplay({
+  pull,
+  tier,
+  category,
+  now,
+  eyebrow = "Latest reveal from this pack",
+  note,
+}: {
+  pull: Pull;
+  tier: string;
+  category?: string;
+  now: number;
+  /** Caption overrides, for the preview-only test reveal (fixture pulls are labelled as such). */
+  eyebrow?: string;
+  note?: string;
+}) {
   const [phase, setPhase] = useState<"done" | "sealed" | "flash" | "rise">("done");
   const [live, setLive] = useState(false);
   const timers = useRef<number[]>([]);
@@ -187,12 +202,12 @@ export function RevealReplay({ pull, tier, category, now }: { pull: Pull; tier: 
         <canvas ref={canvasRef} aria-hidden="true" className={`absolute inset-0 h-full w-full ${live ? "" : "hidden"}`} />
       </div>
       <figcaption>
-        <p className="eyebrow" style={{ color: `rgb(${rgb})` }}>Latest reveal from this pack</p>
+        <p className="eyebrow" style={{ color: `rgb(${rgb})` }}>{eyebrow}</p>
         {/* Nothing is given away while the pack is still sealed. */}
         <p className="mt-3 font-display text-lg font-bold capitalize italic transition-opacity duration-300" style={{ color, opacity: showPack ? 0 : 1 }}>{pull.pullTier ?? "Pull"} pull</p>
         <h3 className="shout mt-1 text-4xl transition-opacity duration-300 sm:text-5xl" style={{ opacity: showPack ? 0.15 : 1 }}>{showPack ? "Opening…" : pull.title}</h3>
         <p className="money mt-4 text-5xl text-gold">{showPack ? "$ ? ? ?" : value === null ? "—" : usd(value)}</p>
-        <p className="label mt-2">Revealed {ago(pull.revealedAt, now)}. A replay of a real pull, not a new draw.</p>
+        <p className="label mt-2">{note ?? `Revealed ${ago(pull.revealedAt, now)}. A replay of a real pull, not a new draw.`}</p>
         <button type="button" onClick={play} className="btn-quiet mt-6">
           <Play size={15} aria-hidden="true" /> Replay this reveal
         </button>
