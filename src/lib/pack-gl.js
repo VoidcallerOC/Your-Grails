@@ -653,15 +653,16 @@ export function createPackEngine(canvas, opts) {
     state.slabBox = slab.box
   }
 
-  boot().catch(() => {})
+  const booted = boot()
+  booted.catch(() => {})
 
   const loadSlab = (url) => {
     if (!url || url === state.slabUrl || !state.slabFront) return
     state.slabUrl = url
-    // A card image the page already showed as a plain <img> can sit in the HTTP cache without its CORS header, which
-    // WebGL cannot use; one retry under a distinct URL fetches a CORS copy.
-    const bust = url.startsWith('data:') || url.startsWith('blob:') ? null : `${url}${url.includes('?') ? '&' : '?'}gl=1`
-    loadImage(url).catch((e) => (bust ? loadImage(bust) : Promise.reject(e))).then((img) => {
+    // A card image the page already showed as a plain <img> sits in the HTTP cache without its CORS header, which WebGL
+    // cannot use. Ask for it under a distinct URL so the browser fetches a CORS copy; fall back to the plain URL.
+    const own = url.startsWith('data:') || url.startsWith('blob:') ? null : `${url}${url.includes('?') ? '&' : '?'}gl=1`
+    ;(own ? loadImage(own).catch(() => loadImage(url)) : loadImage(url)).then((img) => {
       if (state.disposed) return
       const tex = makeTexture(img, renderer)
       state.slabTex = tex
@@ -857,6 +858,8 @@ export function createPackEngine(canvas, opts) {
     setPaused(v) { if (state.rip) state.rip.paused = v },
     ripTime() { return state.rip ? state.rip.T : null },
     reset: resetRip,
+    /** Resolves once the pouch is built and drawable; rejects if its artwork fails to load. */
+    ready() { return booted },
     frame(now) {
       if (state.disposed) return
       const dt = Math.min(0.05, (now - state.last) / 1000)
