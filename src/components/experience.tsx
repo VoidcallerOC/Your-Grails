@@ -63,26 +63,113 @@ function useCountUp(target: number | null, run: boolean, ms = 900) {
   return v;
 }
 
+type PackEngine = ReturnType<typeof import("@/lib/pack-gl").createPackEngine>;
+
+/** WebGL is available and motion is allowed: the reveal can use the 3D rip. */
+function canRip3d() {
+  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return false;
+  const probe = document.createElement("canvas");
+  return !!(probe.getContext("webgl2") || probe.getContext("webgl"));
+}
+
 /**
  * THE REVEAL, as an event. Replays a real reveal from this pack: the sealed pack, the flash in the pull's tier colour,
  * the slab rising, the value counting up. It is a replay of production data, labelled as one; nothing is drawn for you.
+ * With WebGL, the replay is the 3D rip (src/lib/pack-gl.js): this pack's own pouch tears open and the pulled slab slides
+ * out, and its beats drive the flash and the caption. Without WebGL, or if the pouch fails to load, it falls back to the
+ * flat replay; under reduced motion it shows the result directly.
  */
-export function RevealReplay({ pull, tier, category, now }: { pull: Pull; tier: string; category?: string; now: number }) {
+export function RevealReplay({
+  pull,
+  tier,
+  category,
+  now,
+  eyebrow = "Latest reveal from this pack",
+  note,
+}: {
+  pull: Pull;
+  tier: string;
+  category?: string;
+  now: number;
+  /** Caption overrides, for the preview-only test reveal (fixture pulls are labelled as such). */
+  eyebrow?: string;
+  note?: string;
+}) {
   const [phase, setPhase] = useState<"done" | "sealed" | "flash" | "rise">("done");
+  const [live, setLive] = useState(false);
   const timers = useRef<number[]>([]);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const engine = useRef<PackEngine | null>(null);
+  const raf = useRef(0);
+  const run = useRef(0);
   const color = tierColor(pull.pullTier);
   const rgb = glow(tier, category);
   const value = useCountUp(pull.valueUsd, phase === "rise");
   // The sealed pack in the replay is this pack's own wrapper: a One Piece reveal never shows a Pokémon pouch.
   const art = packArtSrc(tier, category);
 
-  const play = () => {
-    timers.current.forEach(clearTimeout);
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return setPhase("done");
+  const playFlat = () => {
+    setLive(false);
     setPhase("sealed");
     timers.current = [window.setTimeout(() => setPhase("flash"), 1400), window.setTimeout(() => setPhase("rise"), 1950)];
   };
-  useEffect(() => () => timers.current.forEach(clearTimeout), []);
+
+  const play3d = async (src: string, slab: string, id: number) => {
+    const gl = await import("@/lib/pack-gl");
+    const canvas = canvasRef.current;
+    if (id !== run.current || !canvas) return;
+    if (!engine.current) {
+      engine.current = gl.createPackEngine(canvas, { src, tier: tier.toLowerCase(), mode: "idle", amp: 1 });
+      engine.current.setSlab(slab);
+    }
+    const e = engine.current;
+    await e.ready();
+    if (id !== run.current) return;
+    e.reset();
+    setLive(true);
+    e.rip({
+      slabSrc: slab,
+      onBeat: (beat) => {
+        if (id !== run.current) return;
+        if (beat === "bloom") setPhase("flash");
+        if (beat === "hold") setPhase("rise");
+      },
+    });
+    // Render for the length of the rip, then stop: the canvas keeps the revealed slab as its last frame.
+    const loop = (t: number) => {
+      if (id !== run.current) return;
+      e.frame(t);
+      if ((e.ripTime() ?? 0) < gl.RIP_END + 800) raf.current = requestAnimationFrame(loop);
+      else setPhase("done");
+    };
+    cancelAnimationFrame(raf.current);
+    raf.current = requestAnimationFrame(loop);
+  };
+
+  const play = () => {
+    timers.current.forEach(clearTimeout);
+    cancelAnimationFrame(raf.current);
+    const id = ++run.current;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return setPhase("done");
+    if (!art || !pull.image || !canRip3d()) return playFlat();
+    setPhase("sealed");
+    play3d(art, pull.image, id).catch(() => {
+      if (id !== run.current) return;
+      engine.current?.dispose();
+      engine.current = null;
+      playFlat();
+    });
+  };
+  useEffect(
+    () => () => {
+      run.current++;
+      timers.current.forEach(clearTimeout);
+      cancelAnimationFrame(raf.current);
+      engine.current?.dispose();
+      engine.current = null;
+    },
+    [],
+  );
 
   const showPack = phase === "sealed" || phase === "flash";
   return (
@@ -99,8 +186,8 @@ export function RevealReplay({ pull, tier, category, now }: { pull: Pull; tier: 
             src={art}
             alt=""
             aria-hidden="true"
-            className={`absolute inset-0 m-auto h-[92%] w-auto object-contain transition-all duration-500 ${showPack ? "opacity-100" : "pointer-events-none scale-110 opacity-0"} ${phase === "flash" ? "scale-[1.08] brightness-150" : ""}`}
-            style={{ filter: showPack ? `drop-shadow(0 0 40px rgba(${rgb},0.5))` : undefined }}
+            className={`absolute inset-0 m-auto h-[92%] w-auto object-contain transition-all duration-500 ${showPack && !live ? "opacity-100" : "pointer-events-none scale-110 opacity-0"} ${phase === "flash" && !live ? "scale-[1.08] brightness-150" : ""}`}
+            style={{ filter: showPack && !live ? `drop-shadow(0 0 40px rgba(${rgb},0.5))` : undefined }}
           />
         )}
         {pull.image ? (
@@ -108,17 +195,19 @@ export function RevealReplay({ pull, tier, category, now }: { pull: Pull; tier: 
             src={pull.image}
             alt={pull.title}
             loading="lazy"
-            className={`absolute inset-0 m-auto h-[92%] w-auto object-contain drop-shadow-[0_24px_30px_rgba(0,0,0,0.6)] transition-all duration-700 ease-out ${phase === "rise" || phase === "done" ? "translate-y-0 opacity-100" : "translate-y-10 opacity-0"}`}
+            className={`absolute inset-0 m-auto h-[92%] w-auto object-contain drop-shadow-[0_24px_30px_rgba(0,0,0,0.6)] transition-all duration-700 ease-out ${live ? "opacity-0" : phase === "rise" || phase === "done" ? "translate-y-0 opacity-100" : "translate-y-10 opacity-0"}`}
           />
         ) : null}
+        {/* The 3D rip: this pack's pouch tears open and the slab slides out. Hidden until a replay starts it. */}
+        <canvas ref={canvasRef} aria-hidden="true" className={`absolute inset-0 h-full w-full ${live ? "" : "hidden"}`} />
       </div>
       <figcaption>
-        <p className="eyebrow" style={{ color: `rgb(${rgb})` }}>Latest reveal from this pack</p>
+        <p className="eyebrow" style={{ color: `rgb(${rgb})` }}>{eyebrow}</p>
         {/* Nothing is given away while the pack is still sealed. */}
         <p className="mt-3 font-display text-lg font-bold capitalize italic transition-opacity duration-300" style={{ color, opacity: showPack ? 0 : 1 }}>{pull.pullTier ?? "Pull"} pull</p>
         <h3 className="shout mt-1 text-4xl transition-opacity duration-300 sm:text-5xl" style={{ opacity: showPack ? 0.15 : 1 }}>{showPack ? "Opening…" : pull.title}</h3>
         <p className="money mt-4 text-5xl text-gold">{showPack ? "$ ? ? ?" : value === null ? "—" : usd(value)}</p>
-        <p className="label mt-2">Revealed {ago(pull.revealedAt, now)}. A replay of a real pull, not a new draw.</p>
+        <p className="label mt-2">{note ?? `Revealed ${ago(pull.revealedAt, now)}. A replay of a real pull, not a new draw.`}</p>
         <button type="button" onClick={play} className="btn-quiet mt-6">
           <Play size={15} aria-hidden="true" /> Replay this reveal
         </button>

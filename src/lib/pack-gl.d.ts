@@ -39,6 +39,8 @@ export function createPackEngine(
   ripTime(): number | null;
   /** Back to the sealed, floating pack. */
   reset(): void;
+  /** Resolves once the pouch is built and drawable; rejects if its artwork fails to load. */
+  ready(): Promise<void>;
   resize(): void;
   dispose(): void;
 };
